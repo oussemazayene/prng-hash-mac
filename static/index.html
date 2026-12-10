@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laboratoire PRNG · Hachage & MAC</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 4 4%22%3E%3Crect width=%224%22 height=%224%22 fill=%22%2317171C%22/%3E%3Crect x=%221%22 y=%221%22 width=%221%22 height=%221%22 fill=%22%23E4572E%22/%3E%3Crect x=%222%22 y=%222%22 width=%221%22 height=%221%22 fill=%22%23E4572E%22/%3E%3C/svg%3E">
+</head>
+<body>
+<aside class="side">
+  <div class="brand">
+    <canvas id="logo" width="44" height="44"></canvas>
+    <div>
+      <div class="brand-t">Laboratoire<br>PRNG</div>
+      <div class="brand-s">Hachage &amp; MAC</div>
+    </div>
+  </div>
+  <nav>
+    <a href="#gen" class="nav on" data-page="gen"><span>01</span>Générer</a>
+    <a href="#inside" class="nav" data-page="inside"><span>02</span>Sous le capot</a>
+    <a href="#tests" class="nav" data-page="tests"><span>03</span>Tester</a>
+    <a href="#attack" class="nav" data-page="attack"><span>04</span>Attaquer</a>
+    <a href="#nist" class="nav" data-page="nist"><span>05</span>Conformité</a>
+  </nav>
+  <div class="side-foot">ENISo · 2026/2027<br>Oussema Zayene<br>Oussema Dimassi</div>
+</aside>
+
+<main>
+<!-- ======================================================== 01 GÉNÉRER -->
+<section id="page-gen" class="page on">
+  <header class="ph">
+    <p class="kicker">01 · Générer</p>
+    <h1>Regarder l’aléa</h1>
+    <p class="lede">Chaque pixel est un bit : noir pour 1, clair pour 0. Un bon générateur donne un bruit sans aucune structure. Un mauvais trahit des motifs.</p>
+  </header>
+  <div class="card">
+    <div class="chips" id="gen-chips"></div>
+    <div class="row seedrow">
+      <label class="lbl">Graine (hex)</label>
+      <input id="seed" class="mono grow" placeholder="vide = graine aléatoire tirée par le système">
+      <button class="ghost" id="seed-rand">Nouvelle graine</button>
+      <button class="primary" id="btn-gen">Générer 8 192 octets</button>
+    </div>
+  </div>
+  <div class="grid-gen">
+    <div class="card bitmap-card">
+      <div class="card-h"><h3 id="bm-title">Bitmap 256 × 256 bits</h3><span class="pill" id="bm-pill">—</span></div>
+      <canvas id="bitmap" width="256" height="256"></canvas>
+    </div>
+    <div class="col">
+      <div class="card">
+        <div class="kpis">
+          <div><b id="k-ones">—</b><span>proportion de 1</span></div>
+          <div><b id="k-ent">—</b><span>entropie (bits/octet)</span></div>
+          <div><b id="k-ms">—</b><span>temps de génération</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Histogramme des 256 valeurs d’octet</h3></div>
+        <canvas id="hist" width="560" height="150"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Premiers octets</h3><span class="muted small" id="desc"></span></div>
+        <pre id="hexdump" class="hexdump"></pre>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h3>Le mur de bruit : tous les générateurs côte à côte</h3><button class="ghost" id="btn-wall">Comparer</button></div>
+    <div id="wall" class="wall"></div>
+  </div>
+</section>
+
+<!-- ======================================================== 02 SOUS LE CAPOT -->
+<section id="page-inside" class="page">
+  <header class="ph">
+    <p class="kicker">02 · Sous le capot</p>
+    <h1>L’état interne, opération par opération</h1>
+    <p class="lede">Un DRBG est une petite machine à états. Instanciez-le, générez, réinjectez de l’aléa : chaque transformation de l’état est affichée avec sa formule (NIST SP 800-90A).</p>
+  </header>
+  <div class="grid-inside">
+    <div class="col">
+      <div class="card">
+        <div class="seg" id="drbg-type">
+          <button class="on" data-v="hmac">HMAC_DRBG</button><button data-v="hash">Hash_DRBG</button>
+        </div>
+        <div class="diagram" id="diagram"></div>
+        <div class="form">
+          <label>Entropie (hex)<input id="d-ent" class="mono" placeholder="vide = 32 octets du système"></label>
+          <label>Nonce (hex)<input id="d-non" class="mono" placeholder="vide = 16 octets du système"></label>
+          <label>Personnalisation<input id="d-pers" value="ENISo 2026"></label>
+          <button class="primary" id="d-inst">1 · Instancier</button>
+          <div class="row">
+            <label class="grow">Octets<input id="d-n" type="number" value="32" min="1" max="1024"></label>
+            <label class="grow">Entrée additionnelle<input id="d-add" placeholder="optionnelle"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="d-pr"> Résistance à la prédiction (reseed avant chaque sortie)</label>
+          <div class="row">
+            <button class="primary grow" id="d-gen">2 · Générer</button>
+            <button class="ghost grow" id="d-res">3 · Reseed</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="card state-card">
+        <div class="card-h"><h3>État interne</h3><span class="pill" id="d-counter">compteur —</span></div>
+        <div id="d-state" class="state"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Journal des opérations</h3></div>
+        <ol id="d-log" class="log"></ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== 03 TESTER -->
+<section id="page-tests" class="page">
+  <header class="ph">
+    <p class="kicker">03 · Tester</p>
+    <h1>Sept tests de la batterie NIST SP 800-22</h1>
+    <p class="lede">Chaque générateur produit plusieurs séquences de 100 000 bits. Un test est réussi si sa p-valeur est ≥ 0,01. Même un générateur parfait échoue environ 1 fois sur 100 : on juge donc la <em>proportion</em> de séquences réussies.</p>
+  </header>
+  <div class="card">
+    <div class="chips" id="test-chips"></div>
+    <div class="row">
+      <label class="lbl">Séquences par générateur</label>
+      <input id="t-seqs" type="number" value="10" min="3" max="50" class="narrow">
+      <button class="primary" id="btn-tests">Lancer les tests</button>
+      <span class="muted small" id="t-info"></span>
+    </div>
+  </div>
+  <div class="card"><div id="t-table" class="ttable muted">Sélectionnez des générateurs puis lancez les tests.</div></div>
+  <div class="note">
+    <b>À retenir.</b> Le Mersenne Twister réussit tous les tests… et pourtant il n’est pas sûr (onglet 04).
+    Les tests statistiques détectent un <em>mauvais</em> générateur ; ils ne prouvent jamais qu’un générateur est <em>imprévisible</em>.
+  </div>
+</section>
+
+<!-- ======================================================== 04 ATTAQUER -->
+<section id="page-attack" class="page">
+  <header class="ph">
+    <p class="kicker">04 · Attaquer</p>
+    <h1>Prédire l’avenir</h1>
+    <p class="lede">Un générateur cryptographique doit rester imprévisible même pour quelqu’un qui a observé toutes ses sorties passées.</p>
+  </header>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-h"><h3>Attaque A · Mersenne Twister</h3><span class="pill red">non cryptographique</span></div>
+      <p class="small">Python génère un « jeton secret » avec <code>random</code>. L’attaquant observe 624 sorties de 32 bits, inverse la fonction de sortie (<em>untemper</em>) et reconstruit l’état interne complet.</p>
+      <button class="primary" id="btn-mt">Lancer l’attaque</button>
+      <div id="mt-grid" class="mt-grid"></div>
+      <div id="mt-res"></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>Attaque B · Vol de l’état d’un HMAC_DRBG</h3><span class="pill blue">cryptographique</span></div>
+      <p class="small">L’attaquant lit en mémoire l’état (K, V) du générateur. Que peut-il en tirer sur le passé, le futur, et après un reseed ?</p>
+      <button class="primary" id="btn-st">Voler l’état</button>
+      <div id="st-res" class="timeline"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== 05 CONFORMITÉ -->
+<section id="page-nist" class="page">
+  <header class="ph">
+    <p class="kicker">05 · Conformité</p>
+    <h1>Validé contre les vecteurs officiels</h1>
+    <p class="lede">Les vecteurs de test du NIST (programme CAVP) fixent l’entropie, le nonce et les entrées : notre sortie doit être identique au bit près.</p>
+  </header>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-h"><h3>DRBG · NIST CAVP</h3>
+        <div class="row tight"><button class="ghost" id="btn-vq">Rapide (676)</button><button class="primary" id="btn-vf">Tout vérifier</button></div></div>
+      <div class="bignum"><b id="v-big">—</b><span id="v-sub">vecteurs vérifiés</span></div>
+      <div id="v-table" class="vtable"></div>
+    </div>
+    <div class="col">
+      <div class="card">
+        <div class="card-h"><h3>Valeurs de référence publiées</h3><button class="ghost" id="btn-kat">Vérifier</button></div>
+        <div id="kat" class="kat"></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Performances</h3><button class="ghost" id="btn-bench">Mesurer</button></div>
+        <div id="bench" class="bench"></div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
